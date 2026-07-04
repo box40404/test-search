@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ru" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Поиск</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body class="bg-dark text-light">
+
+<div class="container">
+    <div class="py-5 mt-4 text-center">
+        <h1 class="fw-semibold mb-4">Поиск документов</h1>
+
+        <div class="row justify-content-center">
+            <div class="col-md-8 col-lg-6">
+                <div class="input-group">
+                    <input
+                        type="text"
+                        id="searchInput"
+                        class="form-control form-control-lg"
+                        placeholder="Введите текст для поиска..."
+                        autocomplete="off"
+                    >
+                    <button class="btn btn-primary px-4" id="searchBtn" onclick="handleSearch()">
+                        Найти
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row justify-content-center mb-4">
+        <div class="col-md-8 col-lg-6">
+            <div class="card bg-secondary-subtle border-secondary">
+                <div class="card-body">
+                    <h6 class="card-title text-secondary mb-3">Удалить документ по ID</h6>
+                    <div class="input-group">
+                        <input
+                            type="number"
+                            id="deleteInput"
+                            class="form-control"
+                            placeholder="Введите ID документа..."
+                            min="1"
+                        >
+                        <button class="btn btn-outline-danger px-4" id="deleteBtn" onclick="handleDelete()">
+                            Удалить
+                        </button>
+                    </div>
+                    <div id="deleteResult" class="mt-2 d-none"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row justify-content-center">
+        <div class="col-md-8 col-lg-6">
+
+            <div class="text-center py-5 d-none" id="spinner">
+                <div class="spinner-border text-primary" role="status">
+                    <span class="visually-hidden">Загрузка...</span>
+                </div>
+            </div>
+
+            <div id="resultsSection" class="d-none">
+                <p class="text-secondary small mb-3" id="resultsHeader"></p>
+                <div id="resultsList"></div>
+            </div>
+
+            <div class="text-center py-5 text-secondary d-none" id="emptyState">
+                <div class="fs-1 mb-2">🔍</div>
+                <div>По вашему запросу ничего не найдено</div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('searchInput').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') handleSearch();
+    });
+
+    document.getElementById('deleteInput').addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') handleDelete();
+    });
+
+    async function handleSearch() {
+        const query = document.getElementById('searchInput').value.trim();
+        if (!query) return;
+
+        setLoading(true);
+        hideAll();
+
+        const params = new URLSearchParams({ query: query }).toString();
+
+        try {
+            const response = await fetch(`/api/search?${params}`);
+            if (!response.ok) throw new Error('Ошибка сервера');
+            const data = await response.json();
+            renderResults(data);
+        } catch (err) {
+            console.error(err);
+            showEmpty();
+        } finally {
+            setLoading(false);
+        }
+    }
+
+    async function handleDelete() {
+        const id = document.getElementById('deleteInput').value.trim();
+        if (!id) return;
+
+        const btn = document.getElementById('deleteBtn');
+        btn.disabled = true;
+        btn.textContent = 'Удаление...';
+        showDeleteResult('', '');
+
+        try {
+            const response = await fetch(`/api/delete/${id}`, {
+                method: 'DELETE'
+            });
+
+            const data = await response.json();
+
+            if (!response.ok || data.status === 'error') {
+                showDeleteResult(`Ошибка: ${data.message || 'неизвестная ошибка'}`, 'danger');
+            } else {
+                showDeleteResult(`Документ #${id} успешно удалён`, 'success');
+                document.getElementById('deleteInput').value = '';
+
+                const card = document.getElementById(`card-${id}`);
+                if (card) card.remove();
+
+                const remaining = document.querySelectorAll('[id^="card-"]').length;
+                if (remaining > 0) {
+                    document.getElementById('resultsHeader').textContent =
+                        `Найдено результатов: ${remaining}`;
+                } else {
+                    document.getElementById('resultsSection').classList.add('d-none');
+                }
+            }
+
+        } catch (err) {
+            showDeleteResult('Ошибка', 'danger');
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Удалить';
+        }
+    }
+
+    function showDeleteResult(message, type) {
+        const el = document.getElementById('deleteResult');
+        if (!message) {
+            el.classList.add('d-none');
+            return;
+        }
+        el.className = `mt-2 small text-${type}`;
+        el.textContent = message;
+        el.classList.remove('d-none');
+    }
+
+    function renderResults(docs) {
+        if (!docs || docs.length === 0) {
+            showEmpty();
+            return;
+        }
+
+        document.getElementById('resultsHeader').textContent =
+            `Найдено результатов: ${docs.length}`;
+
+        const list = document.getElementById('resultsList');
+        list.innerHTML = docs.map(doc => `
+            <div class="card bg-secondary-subtle border-secondary mb-3" id="card-${doc.id}">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <p class="text-secondary small mb-0">#${doc.id}</p>
+                    </div>
+                    <p class="card-text mb-2" style="display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden">
+                        ${escapeHtml(doc.text)}
+                    </p>
+                    <div class="d-flex gap-2 flex-wrap align-items-center">
+                        <span class="text-secondary small">${formatDate(doc.created_date)}</span>
+                        ${renderRubrics(doc.rubrics)}
+                    </div>
+                </div>
+            </div>
+        `).join('');
+
+        document.getElementById('resultsSection').classList.remove('d-none');
+    }
+
+    function renderRubrics(rubrics) {
+        if (!rubrics) return '';
+        try {
+            const arr = JSON.parse(rubrics.replace(/'/g, '"'));
+            return arr.map(r => `<span class="badge text-bg-secondary">${escapeHtml(r)}</span>`).join('');
+        } catch {
+            return `<span class="badge text-bg-primary">${escapeHtml(rubrics)}</span>`;
+        }
+    }
+
+    function formatDate(dateStr) {
+        if (!dateStr) return '';
+        const d = new Date(dateStr);
+        return d.toLocaleDateString('ru-RU', {
+            day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit'
+        });
+    }
+
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function setLoading(state) {
+        document.getElementById('spinner').classList.toggle('d-none', !state);
+        document.getElementById('searchBtn').disabled = state;
+    }
+
+    function hideAll() {
+        document.getElementById('resultsSection').classList.add('d-none');
+        document.getElementById('emptyState').classList.add('d-none');
+    }
+
+    function showEmpty() {
+        document.getElementById('emptyState').classList.remove('d-none');
+    }
+</script>
+
+</body>
+</html>
