@@ -3,11 +3,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.post import Post
 from app.services.crud import get_all_posts
-from app.config import ES_CONN
+from app.config import ES_CONN, ES_INDEX
 
 client = AsyncElasticsearch(ES_CONN)
 
 async def init_index(session: AsyncSession):
+    index = ES_INDEX
     mappings = {
         "properties": {
             "text": {
@@ -16,18 +17,18 @@ async def init_index(session: AsyncSession):
         }
     }
 
-    index_exists = await client.indices.exists(index="posts")
+    index_exists = await client.indices.exists(index=index)
     if not index_exists:
-        await client.indices.create(index="posts", mappings=mappings)
+        await client.indices.create(index=index, mappings=mappings)
 
     posts = await get_all_posts(session)
 
-    await helpers.async_bulk(client, fill_index(posts))
+    await helpers.async_bulk(client, fill_index(index, posts))
 
-async def fill_index(posts: list[Post]):
+async def fill_index(index: str, posts: list[Post]):
     for post in posts:
         yield {
-            "_index": "posts",
+            "_index": index,
             "_id": post.id,
             "_source": {
                 "text": post.text
