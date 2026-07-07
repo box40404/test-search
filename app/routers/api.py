@@ -7,12 +7,13 @@ from app.db.session import SessionDep
 from app.schemas.response import PostPublic, Message
 from app.services.elastic import es_get_docs_id, es_delete_doc
 from app.services.crud import get_posts, delete_post
+from app.config import ES_INDEX
 
 router = APIRouter()
 
 @router.get('/api/search', response_model=list[PostPublic])
 async def search(session: SessionDep, query: str):
-    docs_id = await es_get_docs_id("posts", query)
+    docs_id = await es_get_docs_id(ES_INDEX, query)
 
     posts = await get_posts(session, docs_id)
 
@@ -24,7 +25,7 @@ async def search(session: SessionDep, query: str):
 async def delete(session: SessionDep, id: int):
     try:
         await delete_post(session, id)
-        await es_delete_doc("posts", id)
+        await es_delete_doc(ES_INDEX, id)
     except SQLAlchemyError as e:
         return JSONResponse(
             status_code=500,
